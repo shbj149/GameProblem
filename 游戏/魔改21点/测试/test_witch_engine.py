@@ -152,12 +152,12 @@ class EngineCoreTests(unittest.TestCase):
 
 
 class BustRuleTests(unittest.TestCase):
-    def _bust_draw(self, boons: list[str], points_base: int, limit_mod: int, card: we.Card) -> we.WitchGame:
+    def _bust_draw(self, boons: list[str], points_base: int, limit_mod: int, card: we.Card, remaining: list[we.Card] | None = None) -> we.WitchGame:
         game = make_game(seed=10)
         p = game.players[0]
         p.boons = list(boons)
         p.deck = []
-        p.draw_pile = [card]
+        p.draw_pile = [card] + list(remaining or [])
         p.hand = []
         p.points_base = points_base
         p.ace_values = {}
@@ -171,6 +171,31 @@ class BustRuleTests(unittest.TestCase):
         p.used_bust = set()
         game._resolve_draw(p)
         return game
+
+    def test_r55_rechecks_reduced_limit(self) -> None:
+        game = self._bust_draw(["R55"], points_base=18, limit_mod=-4, card=we.Card("4", "spade"))
+        p = game.players[0]
+        self.assertEqual(p.limit(), 17)
+        self.assertEqual(p.total_points(), 21)
+        self.assertIn("R55", p.used_bust)
+        self.assertTrue(p.busted)
+        self.assertIn("待最终爆牌判定", "\n".join(game.log))
+
+    def test_r55_changes_eligible_remaining_card(self) -> None:
+        seven = we.Card("7", "heart")
+        nine = we.Card("9", "club")
+        drawn = we.Card("4", "spade")
+        game = self._bust_draw(["R55"], 18, 0, drawn, [seven, nine])
+        self.assertEqual(drawn.rank, "4")
+        self.assertEqual(seven.rank, "7")
+        self.assertEqual(nine.rank, "7")
+        self.assertEqual(game.players[0].draw_pile, [seven, nine])
+        self.assertFalse(game.players[0].busted)
+        only_seven = we.Card("7", "heart")
+        drawn_again = we.Card("4", "spade")
+        self._bust_draw(["R55"], 18, 0, drawn_again, [only_seven])
+        self.assertEqual(drawn_again.rank, "4")
+        self.assertEqual(only_seven.rank, "7")
 
     def test_bust_boons_all_fire_in_fixed_order(self) -> None:
         game = self._bust_draw(
